@@ -141,9 +141,12 @@ With the recommended input size only the Hindawi pages change (they are small 61
 | Gemini-2.0-Flash | closed | 0.130 |
 | AIN-7B | 7B | 0.200 |
 | GPT-4o | closed | 0.310 |
+| Katib-Qwen3.5-0.8B-0.1, recommended input size ‡ | 0.8B | 0.488 |
 | Qwen-2.5-VL | 7B | 0.492 |
 | Tesseract | - | 0.540 |
 | EasyOCR | - | 0.580 |
+
+‡ Our run, at the author's request, with the same code and settings as our own numbers (0.541 with the images as given). Every output and score is in [Arabic-OCR-benchmark-predictions](https://huggingface.co/datasets/SalahALHaismawi/Arabic-OCR-benchmark-predictions). The other rows are KITAB-Bench's published figures.
 
 <details><summary><b>Every KITAB-Bench dataset (Nuqta-Arabic-OCR 4B, images as given)</b></summary>
 
@@ -185,8 +188,9 @@ also appears in our training data (scores are the same or better without them). 
 | GPT-5 | closed | 0.62 | 0.86 | 40.7 | 61.6 | 48 | 54.8 |
 | Mistral OCR | closed | 0.42 | 0.49 | 52.4 | 71.8 | 17 | 44.4 |
 | QARI | - | 0.64 | 0.76 | 38.6 | 64.5 | 21 | 42.8 |
+| Katib-Qwen3.5-0.8B-0.1, images as given ‡ | 0.8B | 3.10 | 3.89 | 10.2 | 40.7 | 2.6 | 21.6 |
 
-Bold = best in each column. Every other model's numbers are Misraj's: the Baseer paper and their September 2026
+Bold = best in each column. ‡ Katib is our run ([outputs and scores](https://huggingface.co/datasets/SalahALHaismawi/Arabic-OCR-benchmark-predictions)); its many runaway outputs push CER above 1. Every other model's numbers are Misraj's: the Baseer paper and their September 2026
 results table, which added Baseer v2 (no public weights that we could find; its demo is baseerocr.com) and GPT-5. The 4B has the best MARS and TEDS; Baseer v2 has the lowest CER and WER, and Gemini-2.5-Pro the best BLEU and chrF.
 
 † As printed in the Baseer paper. It is higher than Baseer's own WER (0.25), unlike every other row of that
