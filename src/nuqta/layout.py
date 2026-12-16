@@ -407,6 +407,7 @@ def read_lines(
     *,
     mode: str = "as-written",
     max_new_tokens: int = MAX_NEW_TOKENS,
+    ordinary_script: bool = False,
 ) -> list[LineResult]:
     """Read one or more files line by line, using an existing :class:`nuqta.OCR`.
 
@@ -419,6 +420,9 @@ def read_lines(
         srcs: image paths/bytes/PIL images or PDF paths.
         mode: ``as-written`` or ``bare``; markdown and id need the whole page.
         max_new_tokens: token budget passed through to each line reading.
+        ordinary_script: map mushaf (Uthmani) spelling to ordinary spelling. Line crops of Quranic verses can come
+            back in mushaf spelling the page does not print; turn this on for books that print verses in ordinary
+            script.
 
     Returns:
         One :class:`LineResult` per input file, in the same order.
@@ -442,7 +446,8 @@ def read_lines(
             ]
             # Go through the public inference API so the model stays loaded and
             # the vLLM backend can still batch the crops.
-            readings = ocr.read_many(crops, mode=mode, max_new_tokens=max_new_tokens) if crops else []
+            extra = {"ordinary_script": True} if ordinary_script else {}  # OCR-like objects without the option work
+            readings = ocr.read_many(crops, mode=mode, max_new_tokens=max_new_tokens, **extra) if crops else []
             lines: list[Line] = []
             for box, reading in zip(boxes, readings):
                 text = " ".join(reading.text.split())

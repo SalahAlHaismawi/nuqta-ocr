@@ -27,8 +27,12 @@ Website: [https://salahalhaismawi.github.io/nuqta-ocr/](https://salahalhaismawi.
 ```bash
 pip install "nuqta-ocr[vllm]"   # recommended: fast, batched (Linux + NVIDIA GPU)
 pip install "nuqta-ocr[fast]"   # transformers + fast kernels (no vLLM needed)
-pip install nuqta-ocr           # transformers only (slow on long pages)
+pip install "nuqta-ocr[torch]"  # transformers only (slow on long pages)
+pip install nuqta-ocr           # light client, no torch: reads through llama-server, vLLM serve or Ollama
 ```
+
+From 0.4.0, plain `pip install nuqta-ocr` no longer installs torch. If you ran the model in-process with 0.3, install
+`nuqta-ocr[torch]` (or `[fast]` / `[vllm]`).
 
 ## Quick start
 
@@ -51,6 +55,52 @@ Command line:
 nuqta read page.jpg
 nuqta read scan.pdf --mode markdown
 nuqta read passport.jpg --mode id --json
+nuqta read scan.pdf --fallback-model nuqta-4b     # re-read pages that fail with the 4B
+nuqta read form.jpg --region 0,0,1,0.3            # only the top 30% (fractions, or pixels L,T,R,B)
+nuqta read invoice.pdf --check-numbers nuqta-4b   # a second model re-reads pages with numbers; differences reported
+```
+
+### Large jobs
+
+Point `nuqta read` at folders and save one file per input. Finished files are skipped, so an interrupted run picks up
+where it stopped; pages to check by hand (failed readings, numbers the two models read differently) are listed in
+`_to_check.txt`.
+
+```bash
+nuqta read scans/ --out-dir text/                          # .txt per file, folders mirrored
+nuqta read scans/ --out-dir md/ --mode markdown            # .md per file
+nuqta read scans/ --out-dir text/ --server http://localhost:8000/v1   # many readers can share one vLLM server
+```
+
+### Quranic verses in line mode
+
+Read one line at a time (`--format hocr`, `read_lines`), a verse can come back in mushaf (Uthmani) spelling that the
+book does not print (ٱ for ا, small high letters, ۞ for a printed `*`); whole-page reading keeps the page's script.
+For books that print verses in ordinary script, add `--ordinary-script` (`ordinary_script=True`). Leave it off for
+books printed in Uthmani script.
+
+### Through a server (no torch in your app)
+
+Run the model once in a server and read from anywhere with the light client. The library sends the settings the model
+was measured with (temperature 0, no repetition penalty, thinking off) and warns when a server overrides them.
+
+```bash
+# llama.cpp (GGUF, CPU or GPU)
+llama-server -hf SalahALHaismawi/Nuqta-Arabic-OCR-0.8B-GGUF:Q4_K_M -c 16384 --jinja --port 8080
+nuqta read page.jpg --server http://localhost:8080/v1
+
+# Ollama (pulls the GGUF from Hugging Face on first use)
+nuqta read page.jpg --server http://localhost:11434
+
+# vLLM
+vllm serve SalahALHaismawi/Nuqta-Arabic-OCR-0.8B --max-model-len 16384
+nuqta read page.jpg --server http://localhost:8000/v1
+```
+
+```python
+ocr = OCR("nuqta-0.8b", base_url="http://localhost:8080/v1")   # any OpenAI-compatible server
+ocr = OCR("nuqta-4b", base_url="http://localhost:11434")        # Ollama (native API, so its repeat penalty is off)
+print(ocr.read("page.jpg").text, ocr.warnings)
 ```
 
 ## Modes
@@ -103,7 +153,7 @@ line mode is about the same speed as a full-page read.
 
 ## Use from Claude, Cursor and other MCP clients
 
-`pip install "nuqta-ocr[mcp]"` adds `nuqta-mcp`, an MCP server with one tool, `read_document(path, mode, pages)`,
+`pip install "nuqta-ocr[mcp,torch]"` adds `nuqta-mcp`, an MCP server with one tool, `read_document(path, mode, pages)`,
 that reads an image or PDF on your computer in any of the modes above. The model loads on the first call (allow
 a minute) and stays loaded. Set `NUQTA_MODEL=nuqta-4b` (or pass `--model nuqta-4b`) for the larger model.
 
@@ -124,12 +174,18 @@ Claude Desktop (`claude_desktop_config.json`) and Cursor (`~/.cursor/mcp.json`) 
 ```
 
 If the client cannot find `nuqta-mcp`, give its full path (`which nuqta-mcp`), or use
-`"command": "uvx", "args": ["--from", "nuqta-ocr[mcp]", "nuqta-mcp"]`.
+`"command": "uvx", "args": ["--from", "nuqta-ocr[mcp,torch]", "nuqta-mcp"]`. To use a model already running in
+llama-server, vLLM or Ollama instead, install `nuqta-ocr[mcp]` and add `"--server", "http://localhost:8080/v1"`.
 
 ## What the library does for you
 
 - **Page rule:** full pages are shown to the model at its training resolution (2.4 MP); word, line and card crops keep their size. Small page renders (e.g. 72-dpi PDF pages) otherwise lose letters.
-- **Loop guard:** if a page reading repeats itself, the page is re-read at its native size; any repetition left is trimmed (`Page.looped` tells you).
+- **Loop guard:** a reading that repeats itself (long spans, a short phrase 8+ times in a row, or a run of
+  "1, 2, 3, ..." counting), or comes back empty from a page with ink on it, is retried: first at the page's native
+  size, then with `fallback_model` if you set one. Repetition left after that is trimmed; `Page.looped`,
+  `Page.empty` and `Page.failed` tell you, and the CLI lists failed pages on stderr.
+- **Settings check:** the library always asks for greedy decoding, no repetition penalty and thinking off; with a
+  server it warns (`ocr.warnings`) when the answer shows thinking or hits the token limit.
 - **PDFs:** every page rendered at 200 dpi.
 - **ID checks:** a failed check digit or an inconsistent national number is reported, never silently "fixed". Send those fields to a human.
 

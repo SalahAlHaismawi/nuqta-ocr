@@ -207,7 +207,7 @@ def test_read_lines_rejects_markdown_mode():
 
 def test_core_inference_api_is_unchanged():
     assert 'layout' not in inspect.signature(OCR.read).parameters
-    assert list(Page.__dataclass_fields__) == ['text', 'looped', 'fallback']
+    assert list(Page.__dataclass_fields__)[:3] == ['text', 'looped', 'fallback']  # 0.4.0 adds fields after these
 
 
 def test_cli_hocr_output(monkeypatch, capsys):
@@ -246,5 +246,6 @@ def test_cli_json_is_unchanged(monkeypatch, capsys):
         'mode': 'as-written',
         'text': 'نص',
         'fields': {},
-        'pages': [{'text': 'نص', 'looped': False, 'fallback': False}],
+        'pages': [{'text': 'نص', 'looped': False, 'fallback': False, 'escalated': False, 'empty': False,
+                   'failed': False, 'numbers_disagree': []}],
     }

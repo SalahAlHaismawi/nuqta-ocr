@@ -20,6 +20,12 @@ LOOP_CHARS = 200  # a reading that loses more than this to trim_loops counts as 
 END_REPEATS = 5  # a span repeated this often up to the very end of the output (cut off by the token limit) is a loop
 RUNAWAY_REPEATS = 20  # a span repeated this often is a loop even mid-text; fewer repeats only count at the very end
 LINE_REPEATS = 10  # a long line re-appearing this often is a loop (refrains and repeated table rows stay)
+PHRASE_WORDS = 8  # a phrase of 1..PHRASE_WORDS words ...
+PHRASE_REPEATS = 8  # ... repeated this often back to back on one line is a loop, however short
+COUNT_MAX, COUNT_KEEP = 40, 3  # 40+ consecutive numbers "1, 2, 3, ..." with one separator: keep the first 3
+_NUMBER = re.compile(r"[0-9٠-٩۰-۹]{1,9}")
+_WORD = re.compile(r"[^\s]+")
+_DIGIT_VALUE = str.maketrans("٠١٢٣٤٥٦٧٨٩۰۱۲۳۴۵۶۷۸۹", "01234567890123456789")
 
 
 def clean(text: str) -> str:
@@ -27,12 +33,79 @@ def clean(text: str) -> str:
     return _FENCE.sub("", text.strip()).strip()
 
 
+def _counting_cuts(text: str) -> list[tuple[int, int]]:
+    """Spans to delete from runs of COUNT_MAX+ consecutive numbers joined by the same short separator without letters
+    (a numbered list "1. item 2. item ..." has words between its numbers and stays)."""
+    cuts, run, sep = [], [], None
+
+    def close():
+        if len(run) >= COUNT_MAX:
+            cuts.append((run[COUNT_KEEP - 1].end(), run[-1].end()))
+
+    for m in _NUMBER.finditer(text):
+        if run:
+            gap = text[run[-1].end():m.start()]
+            value, last = int(m.group().translate(_DIGIT_VALUE)), int(run[-1].group().translate(_DIGIT_VALUE))
+            if (value == last + 1 and 0 < len(gap) <= 6 and not any(ch.isalpha() for ch in gap)
+                    and (sep is None or gap == sep)):
+                run.append(m)
+                sep = gap
+                continue
+            close()
+        run, sep = [m], None
+    close()
+    return cuts
+
+
+def _phrase_cuts(text: str) -> list[tuple[int, int]]:
+    """Spans to delete from a phrase of 1..PHRASE_WORDS words repeated PHRASE_REPEATS+ times back to back on one
+    line (keeps one copy). Units without a letter (numbers, dots, table pipes) and table cells are left alone."""
+    cuts = []
+    offset = 0
+    for line in text.split("\n"):
+        toks = list(_WORD.finditer(line))
+        words = [t.group() for t in toks]
+        i, n = 0, len(words)
+        while i < n:
+            hit = None
+            for k in range(1, PHRASE_WORDS + 1):
+                if i + k * PHRASE_REPEATS > n:
+                    break
+                unit = words[i:i + k]
+                if not any(ch.isalpha() for w in unit for ch in w) or any("|" in w or "<" in w for w in unit):
+                    continue
+                r = 1
+                while words[i + r * k:i + (r + 1) * k] == unit:
+                    r += 1
+                if r >= PHRASE_REPEATS:
+                    hit = (k, r)
+                    break
+            if hit:
+                k, r = hit
+                cuts.append((offset + toks[i + k - 1].end(), offset + toks[i + r * k - 1].end()))
+                i += r * k
+            else:
+                i += 1
+        offset += len(line) + 1
+    return cuts
+
+
+def _cut(text: str, cuts: list[tuple[int, int]]) -> str:
+    for a, b in sorted(cuts, reverse=True):
+        text = text[:a] + text[b:]
+    return text
+
+
 def trim_loops(text: str) -> str:
     """Remove runaway repetition only. Genuine repeats stay: identical table rows, dotted form lines, refrains and MRZ
     filler («<<<<»). A runaway is a span repeated back to back that either runs on to the end of the output (where
     generation was cut off) END_REPEATS+ times or repeats RUNAWAY_REPEATS+ times anywhere; it keeps one copy. A run of 200+ identical characters
-    keeps one, and a long line (>= 40 chars) that appears LINE_REPEATS+ times is kept only at its first occurrence."""
+    keeps one, a run of COUNT_MAX+ consecutive numbers ("1, 2, 3, ...") keeps its first COUNT_KEEP, a short phrase
+    (1-8 words) repeated PHRASE_REPEATS+ times on one line keeps one copy, and a long line (>= 40 chars) that appears
+    LINE_REPEATS+ times is kept only at its first occurrence."""
     text = _CHAR_RUN.sub(r"\1", text)
+    text = _cut(text, _counting_cuts(text))
+    text = _cut(text, _phrase_cuts(text))
 
     def cut(m):
         unit = m.group(1)
@@ -61,7 +134,53 @@ def trim_loops(text: str) -> str:
 
 
 def looped(text: str) -> bool:
-    return len(text) - len(trim_loops(text)) > LOOP_CHARS
+    """True when the reading ran away: trim_loops removes more than LOOP_CHARS, or it holds a counting run or a short
+    phrase repeated PHRASE_REPEATS+ times (both can be shorter than LOOP_CHARS)."""
+    return (len(text) - len(trim_loops(text)) > LOOP_CHARS or bool(_counting_cuts(text))
+            or bool(_phrase_cuts(_CHAR_RUN.sub(r"\1", text))))
+
+
+# --- ordinary script ---------------------------------------------------------------------------------------------------
+# On a single line crop of a Quranic verse the model sometimes writes mushaf (Uthmani) spelling the page does not print:
+# alef wasla, small high letters, rub el hizb for the printed star. Full-page readings keep the page's own script.
+# to_ordinary_script maps those marks to ordinary spelling. Opt-in: books that print verses in Uthmani script need them.
+_UTHMANI_DROP = dict.fromkeys(map(ord, "\u06D6\u06D7\u06D8\u06D9\u06DA\u06DB\u06DC\u06DD\u06DF\u06E0\u06E2\u06E3\u06E4"
+                                      "\u06E5\u06E6\u06E7\u06E8\u06EA\u06EB\u06EC\u06ED"))
+UTHMANI_MARKS = set(chr(c) for c in _UTHMANI_DROP) | {"\u0671", "\u06E1", "\u06DE"}
+
+
+def to_ordinary_script(text: str) -> str:
+    """Mushaf spelling -> ordinary spelling: alef wasla -> alef, the khah-head sukun -> sukun, alef maqsura + dagger
+    alef -> alef maqsura, rub el hizb -> "*", small high / low letters and pause marks removed. Text without these marks
+    is returned unchanged."""
+    if not any(ch in UTHMANI_MARKS or ch == "\u0670" for ch in text):
+        return text
+    text = text.replace("\u0671", "\u0627").replace("\u06E1", "\u0652").replace("\u0649\u0670", "\u0649")
+    return text.replace("\u06DE", "*").translate(_UTHMANI_DROP)
+
+
+# --- numbers -----------------------------------------------------------------------------------------------------------
+_NUM_TOKEN = re.compile(r"[0-9٠-٩۰-۹]+(?:[.,٫٬/:\-][0-9٠-٩۰-۹]+)*")
+_SEP_SAME = str.maketrans({"٫": ".", "٬": ","})
+
+
+def numbers(text: str) -> list[str]:
+    """The numbers in a reading, in order, with Arabic-Indic digits mapped to 0-9 (separators kept)."""
+    return [m.group().translate(_DIGIT_VALUE) for m in _NUM_TOKEN.finditer(text)]
+
+
+def number_disagreements(a: str, b: str) -> list[tuple[str, str]]:
+    """Where two readings of the same page disagree on numbers: [(in a, in b), ...] ("" = missing on that side)."""
+    from difflib import SequenceMatcher
+
+    na, nb = numbers(a), numbers(b)
+    # the same separator in Arabic or Latin form (٫ = . and ٬ = ,) is not a disagreement; a missing or extra one is
+    sa, sb = [n.translate(_SEP_SAME) for n in na], [n.translate(_SEP_SAME) for n in nb]
+    out = []
+    for op, i1, i2, j1, j2 in SequenceMatcher(None, sa, sb, autojunk=False).get_opcodes():
+        if op != "equal":
+            out.append((" ".join(na[i1:i2]), " ".join(nb[j1:j2])))
+    return out
 
 
 # --- output validation -----------------------------------------------------------------
@@ -82,7 +201,7 @@ def counting_sequence(text: str, min_run: int = COUNTING_RUN) -> bool:
         token = token.strip(_TRIM)
         if not token:
             continue
-        if token.isdigit():
+        if token.isascii() and token.isdigit():  # isdigit alone accepts ①, ², ... which int() rejects
             number = int(token)
             run = run + 1 if previous is not None and number == previous + 1 else 1
             previous = number

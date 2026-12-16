@@ -1,6 +1,6 @@
 [project]
 name = "nuqta-ocr"
-version = "0.3.0"
+version = "0.4.0"
 description = "Nuqta OCR: open-source Arabic OCR with faithful tashkeel (open 0.8B and 4B models)"
 readme = "README.md"
 license = "Apache-2.0"
@@ -18,18 +18,17 @@ classifiers = [
   "Topic :: Text Processing :: Linguistic",
 ]
 keywords = ["arabic", "ocr", "arabic-ocr", "arabic-text-recognition", "text-recognition", "tashkeel", "diacritics", "document-ai", "pdf-to-markdown", "handwriting", "passport", "mrz", "vlm"]
+# the base install is the light client: it reads through a server (llama-server, vLLM serve, Ollama) with no torch
 dependencies = [
   "pillow>=10",
   "pypdfium2>=4",
-  "torch>=2.4",
-  "torchvision",
-  "transformers>=5.2",  # qwen3_5 first ships in 5.2.0
-  "accelerate>=1.0",
 ]
 
 [project.optional-dependencies]
-vllm = ["vllm>=0.19"]
-fast = ["flash-linear-attention>=0.5", "causal-conv1d>=1.5"]  # fast kernels for the transformers backend
+# run the model in this process with Hugging Face transformers
+torch = ["torch>=2.4", "torchvision", "transformers>=5.2", "accelerate>=1.0"]  # qwen3_5 first ships in transformers 5.2.0
+vllm = ["vllm>=0.19", "transformers>=5.2"]
+fast = ["nuqta-ocr[torch]", "flash-linear-attention>=0.5", "causal-conv1d>=1.5"]  # fast kernels for the transformers backend
 layout = ["numpy>=1.24", "opencv-python-headless>=4.8"]  # line segmentation and hOCR geometry
 mcp = ["mcp>=1.25"]  # nuqta-mcp: the OCR as a tool for Claude, Cursor and other MCP clients
 dev = ["pytest>=8", "numpy>=1.24", "opencv-python-headless>=4.8"]

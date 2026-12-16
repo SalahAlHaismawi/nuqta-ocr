@@ -4156,16 +4156,12 @@ wheels = [
 
 [[package]]
 name = "nuqta-ocr"
-version = "0.3.0"
+version = "0.4.0"
 source = { editable = "." }
 dependencies = [
-    { name = "accelerate" },
     { name = "pillow", version = "12.3.0", source = { registry = "https://pypi.org/simple" }, marker = "python_full_version < '3.11'" },
     { name = "pillow", version = "13.0.0", source = { registry = "https://pypi.org/simple" }, marker = "python_full_version >= '3.11'" },
     { name = "pypdfium2" },
-    { name = "torch" },
-    { name = "torchvision" },
-    { name = "transformers" },
 ]
 
 [package.optional-dependencies]
@@ -4190,8 +4186,12 @@ dev = [
     { name = "pytest" },
 ]
 fast = [
+    { name = "accelerate" },
     { name = "causal-conv1d" },
     { name = "flash-linear-attention" },
+    { name = "torch" },
+    { name = "torchvision" },
+    { name = "transformers" },
 ]
 layout = [
     { name = "numpy", version = "2.2.6", source = { registry = "https://pypi.org/simple" }, marker = "python_full_version < '3.11'" },
@@ -4202,14 +4202,21 @@ layout = [
 mcp = [
     { name = "mcp" },
 ]
+torch = [
+    { name = "accelerate" },
+    { name = "torch" },
+    { name = "torchvision" },
+    { name = "transformers" },
+]
 vllm = [
+    { name = "transformers" },
     { name = "vllm", version = "0.30.0", source = { registry = "https://pypi.org/simple" }, marker = "python_full_version < '3.11'" },
     { name = "vllm", version = "0.32.0", source = { registry = "https://pypi.org/simple" }, marker = "python_full_version >= '3.11'" },
 ]
 
 [package.metadata]
 requires-dist = [
-    { name = "accelerate", specifier = ">=1.0" },
+    { name = "accelerate", marker = "extra == 'torch'", specifier = ">=1.0" },
     { name = "apted", marker = "extra == 'bench'", specifier = ">=1.0.3" },
     { name = "beautifulsoup4", marker = "extra == 'bench'", specifier = ">=4.12" },
     { name = "causal-conv1d", marker = "extra == 'fast'", specifier = ">=1.5" },
@@ -4222,6 +4229,7 @@ requires-dist = [
     { name = "mcp", marker = "extra == 'mcp'", specifier = ">=1.25" },
     { name = "numpy", marker = "extra == 'dev'", specifier = ">=1.24" },
     { name = "numpy", marker = "extra == 'layout'", specifier = ">=1.24" },
+    { name = "nuqta-ocr", extras = ["torch"], marker = "extra == 'fast'" },
     { name = "opencv-python-headless", marker = "extra == 'dev'", specifier = ">=4.8" },
     { name = "opencv-python-headless", marker = "extra == 'layout'", specifier = ">=4.8" },
     { name = "pillow", specifier = ">=10" },
@@ -4229,12 +4237,13 @@ requires-dist = [
     { name = "pypdfium2", specifier = ">=4" },
     { name = "pytest", marker = "extra == 'dev'", specifier = ">=8" },
     { name = "sacrebleu", marker = "extra == 'bench'", specifier = ">=2.4,<3" },
-    { name = "torch", specifier = ">=2.4" },
-    { name = "torchvision" },
-    { name = "transformers", specifier = ">=5.2" },
+    { name = "torch", marker = "extra == 'torch'", specifier = ">=2.4" },
+    { name = "torchvision", marker = "extra == 'torch'" },
+    { name = "transformers", marker = "extra == 'torch'", specifier = ">=5.2" },
+    { name = "transformers", marker = "extra == 'vllm'", specifier = ">=5.2" },
     { name = "vllm", marker = "extra == 'vllm'", specifier = ">=0.19" },
 ]
-provides-extras = ["vllm", "fast", "layout", "mcp", "dev", "bench"]
+provides-extras = ["torch", "vllm", "fast", "layout", "mcp", "dev", "bench"]
 
 [[package]]
 name = "nvidia-cublas"

@@ -1,8 +1,9 @@
-"""nuqta-mcp [--model nuqta-0.8b|nuqta-4b|PATH_OR_HUB_ID] [--backend auto|transformers|vllm]
+"""nuqta-mcp [--model nuqta-0.8b|nuqta-4b|PATH_OR_HUB_ID] [--backend auto|transformers|vllm|openai|ollama] [--server URL]
 
 MCP server (stdio) that lets Claude Desktop, Claude Code, Cursor and other MCP clients read Arabic documents with
-Nuqta. The model loads on the first call and stays loaded. NUQTA_MODEL and NUQTA_BACKEND set the same options from
-the environment; the flags win.
+Nuqta. The model loads on the first call and stays loaded; with --server it reads through a running llama-server,
+vLLM or Ollama instead (no torch needed). NUQTA_MODEL, NUQTA_BACKEND and NUQTA_SERVER set the same options from the
+environment; the flags win.
 """
 from __future__ import annotations
 
@@ -19,6 +20,7 @@ except ImportError:  # mcp 1.x: same API under its old name
     from mcp.server.fastmcp import FastMCP as MCPServer
     from mcp.server.fastmcp.exceptions import ToolError
 
+from .backends import BACKENDS
 from .cli import DEFAULT_MODEL
 from .text import MODES
 
@@ -28,7 +30,8 @@ server = MCPServer(
     "nuqta-ocr",
     instructions="Arabic OCR for images and PDFs on this computer. Call read_document with an absolute file path.",
 )
-_config = {"model": os.environ.get("NUQTA_MODEL", DEFAULT_MODEL), "backend": os.environ.get("NUQTA_BACKEND", "auto")}
+_config = {"model": os.environ.get("NUQTA_MODEL", DEFAULT_MODEL), "backend": os.environ.get("NUQTA_BACKEND", "auto"),
+           "server": os.environ.get("NUQTA_SERVER") or None}
 _ocr = None
 _lock = threading.Lock()  # one model, one reading at a time
 
@@ -38,7 +41,8 @@ def _get_ocr():
     if _ocr is None:
         from .ocr import OCR
 
-        _ocr = OCR(_config["model"], backend=_config["backend"])
+        kw = {"base_url": _config["server"]} if _config["server"] else {}
+        _ocr = OCR(_config["model"], backend=_config["backend"], **kw)
     return _ocr
 
 
@@ -126,9 +130,11 @@ def main(argv: list[str] | None = None) -> None:
     ap = argparse.ArgumentParser(prog="nuqta-mcp", description="Nuqta OCR as an MCP server (stdio)")
     ap.add_argument("--model", default=_config["model"], help=f"nuqta-0.8b, nuqta-4b, a hub id or a local path "
                                                                 f"(default {DEFAULT_MODEL}, or $NUQTA_MODEL)")
-    ap.add_argument("--backend", default=_config["backend"], choices=["auto", "transformers", "vllm"])
+    ap.add_argument("--backend", default=_config["backend"], choices=list(BACKENDS))
+    ap.add_argument("--server", default=_config["server"], metavar="URL",
+                    help="read through a running server (http://localhost:8080/v1, or http://localhost:11434 for Ollama)")
     a = ap.parse_args(argv)
-    _config.update(model=a.model, backend=a.backend)
+    _config.update(model=a.model, backend=a.backend, server=a.server)
     server.run()
 
 
