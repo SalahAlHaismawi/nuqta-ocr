@@ -201,11 +201,32 @@ def test_region_in_pixels_and_fractions():
 
 def test_ordinary_script():
     mushaf = "ٱلنَّاسَ عَلَىٰ صِرَٰطٍ مُّسْتَقِيمٍۢ ۞ بِهِۦ"
-    assert to_ordinary_script(mushaf) == "النَّاسَ عَلَى صِرَٰطٍ مُّسْتَقِيمٍ * بِهِ"
+    assert to_ordinary_script(mushaf) == "النَّاسَ عَلَى صِرَاطٍ مُّسْتَقِيمٍ * بِهِ"
     plain = "هٰذا كتابٌ عَلَى المكتب"  # ordinary text, dagger alef included, is unchanged
     assert to_ordinary_script(plain) == plain
     ocr = _ocr(["ٱلْحَمْدُ لِلَّهِ"])
     assert ocr.read(_page(), ordinary_script=True).text == "الْحَمْدُ لِلَّهِ"
+
+
+def test_ordinary_script_rasm_spelling():
+    # Tanzil Uthmani text unless marked, at the verse noted; the right side is the ordinary (imla'i) spelling
+    cases = {
+        "ٱلْحَمْدُ لِلَّهِ رَبِّ": "الْحَمْدُ لِلَّهِ رَبِّ",  # 1:2
+        "وَيُقِيمُونَ ٱلصَّلَوٰةَ": "وَيُقِيمُونَ الصَّلَاةَ",  # 2:3
+        "وَبِٱلْءَاخِرَةِ هُمْ يُوقِنُونَ": "وَبِالْآخِرَةِ هُمْ يُوقِنُونَ",  # 2:4
+        "وَإِذِ ٱبْتَلَىٰٓ إِبْرَٰهِۦمَ رَبُّهُۥ": "وَإِذِ ابْتَلَى إِبْرَاهِيمَ رَبُّهُ",  # 2:124
+        "يَسْـَٔلُونَكَ عَنِ": "يَسْأَلُونَكَ عَنِ",  # 2:189
+        "قُلْ أَرَءَيْتُمْ إِنْ أَخَذَ ٱللَّهُ": "قُلْ أَرَأَيْتُمْ إِنْ أَخَذَ اللَّهُ",  # 6:46
+        "يَٰٓأَيُّهَا ٱلنَّاسُ ٱعْبُدُوا۟": "يَا أَيُّهَا النَّاسُ اعْبُدُوا",  # 2:21
+        "يَٰبَنِىٓ إِسْرَٰٓءِيلَ ٱذْكُرُوا۟": "يَا بَنِي إِسْرَائِيلَ اذْكُرُوا",  # 2:40
+        "ٱلنَّبِيِّۦنَ بِغَيْرِ ٱلْحَقِّ": "النَّبِيِّينَ بِغَيْرِ الْحَقِّ",  # 2:61
+        "ذَٰلِكَ ٱلۡكِتَٰبُ لَا": "ذَٰلِكَ الْكِتَابُ لَا",  # 2:2 (KFGQPC)
+        "وَٱلۡأَرۡضِ وَٱخۡتِلَٰفِ ٱلَّيۡلِ وَٱلنَّهَارِ": "وَالْأَرْضِ وَاخْتِلَافِ اللَّيْلِ وَالنَّهَارِ",  # 2:164 (KFGQPC)
+    }
+    for mushaf, ordinary in cases.items():
+        assert to_ordinary_script(mushaf) == ordinary
+    # a hamza with a long a already in ordinary spelling stays آ
+    assert to_ordinary_script("ٱلَّذِينَ آمَنُوا") == "الَّذِينَ آمَنُوا"
 
 
 def test_number_check():
