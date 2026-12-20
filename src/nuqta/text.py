@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import re
+import unicodedata
 
 PROMPTS = {
     "as-written": "Transcribe the Arabic text in this image exactly as written. Include only the diacritics (tashkeel) "
@@ -143,19 +144,102 @@ def looped(text: str) -> bool:
 # --- ordinary script ---------------------------------------------------------------------------------------------------
 # On a single line crop of a Quranic verse the model sometimes writes mushaf (Uthmani) spelling the page does not print:
 # alef wasla, small high letters, rub el hizb for the printed star. Full-page readings keep the page's own script.
-# to_ordinary_script maps those marks to ordinary spelling. Opt-in: books that print verses in Uthmani script need them.
+# to_ordinary_script maps that spelling to ordinary (imla'i) spelling. Opt-in: books that print verses in Uthmani script
+# need it left alone.
 _UTHMANI_DROP = dict.fromkeys(map(ord, "\u06D6\u06D7\u06D8\u06D9\u06DA\u06DB\u06DC\u06DD\u06DF\u06E0\u06E2\u06E3\u06E4"
                                       "\u06E5\u06E6\u06E7\u06E8\u06EA\u06EB\u06EC\u06ED"))
 UTHMANI_MARKS = set(chr(c) for c in _UTHMANI_DROP) | {"\u0671", "\u06E1", "\u06DE"}
 
+_M = "[\u064B-\u0652\u06D6-\u06ED]*"  # harakat and Quranic marks between letters
+_NOT_AFTER_YEH = "".join(f"(?<![\u064A\u0649][\u064B-\u0652]{{{n}}})" for n in range(4))
+# The rasm writes a long a as a small (dagger) alef; ordinary spelling writes a full alef except in a closed set of
+# words: ذٰلك, هٰذا, هٰكذا, هٰؤلاء, أولٰئك, لٰكن, الرحمٰن, إلٰه. Matched on the word's letters, dagger kept.
+_DAGGER_KEPT = re.compile("ذٰلك|هٰذ|هٰكذ|هٰؤلا|أولٰئك|^[وف]?لٰكن|رحمٰن|إلٰه")
+_OPEN_TANWEEN = str.maketrans("\u08F0\u08F1\u08F2", "\u064B\u064C\u064D")
+_LETTER = re.compile("[\u0621-\u064A\u0671\u0670]")
+_ORDINARY = [
+    # يٰٓأيها, يٰقوم, هٰٓأنتم: the call joined to its word is written apart
+    (re.compile("(?<!\\S)([\u0648\u0641]\u064E?)?\u064A(\u064E?)\u0640?\u0670\u0653?"), "\\1\u064A\\2\u0627 "),
+    (re.compile("(?<!\\S)\u0647(\u064E?)\u0640?\u0670\u0653?(?=\u0623)"), "\u0647\\1\u0627 "),
+    # one lam written for the two of الليل and اللاتي
+    (re.compile("(\u0671\u0644)(?=" + _M + "\u064A" + _M + "\u0644|" + _M + "\u0640?\u0670)"), "\\1\u0644"),
+    # a tatweel only carries a small letter
+    (re.compile("\u0640(?=" + _M + "[\u0670\u06E6\u06E7])"), ""),
+    # a hamza on an alef carrying the madd sign is آ: الأَٓخرة -> الآخرة
+    (re.compile("\u0623\u064E?\u0653"), "\u0622"),
+    # the madd sign is a recitation mark: on an alef before a hamza, a doubled or silent letter or the end of the word
+    # (جآء, إلّآ, الضّآلّين) it is a plain alef; anywhere else آ is a hamza with a long a and stays (آمنوا, الآخرة)
+    (re.compile("(?<=\\S)\u0622(?=\\s|$|[\u0621\u0623-\u0626]|[\u0621-\u064A][\u064B-\u0650]?[\u0651\u0652\u06E1])"),
+     "\u0627"),
+    (re.compile("\u0653"), ""),
+    # hamza with a long a: ءامنوا, القرءان, لءادم, بـٔايٰت -> آمنوا, القرآن, لآدم, بآيات (a yeh before it keeps its seat:
+    # سيّـٔات -> سيئات; رءا at the end of a word is رأى, left alone)
+    (re.compile(_NOT_AFTER_YEH + "\u0621\u064E?\u0627(?=\\S)"), "\u0622"),
+    # a hamza on the line inside a word takes a seat: إسراءيل, يستهزءون, أرءيتم -> إسرائيل, يستهزئون, أرأيتم
+    (re.compile("(?<=\\S)\u0621(?=\u0650" + _M + "[\u0621-\u064A])|(?<=\u0650)\u0621(?=\u064F" + _M + "[\u0621-\u064A])"),
+     "\u0626"),
+    (re.compile("(?<=[\u0621-\u0626\u0628-\u064A]\u064E)\u0621(?=\u064E[\u0621-\u0626\u0628-\u064A])"), "\u0623"),
+    # a hamza on the line at the start of a word sits on an alef: ءأنتم, ءأنذرتهم
+    (re.compile("(?<!\\S)\u0621(?=[\u064E\u064F])"), "\u0623"),
+    (re.compile("(?<!\\S)\u0621(?=\u0650)"), "\u0625"),
+    # a long a written with a waw (الصلوٰة, الزكوٰة, الربوٰا) or a yeh inside the word (التورىٰة)
+    (re.compile("\u0648\u0670(?:\u0627\u06DF)?"), "\u0627"),
+    (re.compile("\u0649\u0670(?=" + _M + "[\u0621-\u064A])"), "\u0627"),
+    (re.compile("\u0649\u0670"), "\u0649"),
+    # a small yeh inside a word, or after a yeh, is written: إبرٰهۦم, النبيّۧن, يحىۦ -> إبراهيم, النبيين, يحيي
+    (re.compile("[\u06E6\u06E7](?=" + _M + "[\u0621-\u064A])|(?<=[\u064A\u0649]\u0650)\u06E6"), "\u064A"),
+    # a final dotless yeh read as i (فى, الذى, إنّى, شىء) is a yeh
+    (re.compile("(?<=\u0650)\u0649|(?<=\u0650\u0651)\u0649|\u0649(?=[\u064B-\u0652])"), "\u064A"),
+]
+
+
+_TATWEEL_HAMZA = re.compile("([\u0621-\u064A])(" + _M + ")\u0640(" + _M + ")\u0654(" + _M + ")(\u0627?)")
+
+
+def _hamza_seat(m: re.Match) -> str:
+    """A hamza the rasm writes on a tatweel (يسـٔلون, شيـٔا, بـٔايٰت) takes the seat ordinary spelling gives it: the
+    strongest vowel of the hamza and the letter before it (kasra or a yeh -> ئ, damma -> ؤ, fatha -> أ), آ before a long
+    a."""
+    prev, prev_marks, own = m.group(1), m.group(2), m.group(3) + m.group(4)
+    yeh_or_kasra = prev in "\u064A\u0649" or "\u0650" in prev_marks
+    if m.group(5) and prev not in "\u064A\u0649":
+        return prev + prev_marks + "\u0622" + own.replace("\u064E", "")
+    if yeh_or_kasra or "\u0650" in own or "\u064D" in own:
+        seat = "\u0626"
+    elif "\u064F" in own or "\u064C" in own:
+        seat = "\u0624"
+    else:
+        seat = "\u0623"
+    return prev + prev_marks + seat + own + m.group(5)
+
+
+def _dagger_alef(word: str) -> str:
+    if "\u0670" not in word:
+        return word
+    letters = [(i, ch) for i, ch in enumerate(word) if _LETTER.match(ch)]
+    skeleton = "".join(ch for _, ch in letters).replace("\u0671", "\u0627")
+    kept = {m.start() + m.group().index("\u0670") for m in _DAGGER_KEPT.finditer(skeleton)}
+    out = list(word)
+    for k, (i, ch) in enumerate(letters):
+        if ch == "\u0670" and k not in kept:
+            out[i] = "\u0627"
+    return "".join(out)
+
 
 def to_ordinary_script(text: str) -> str:
-    """Mushaf spelling -> ordinary spelling: alef wasla -> alef, the khah-head sukun -> sukun, alef maqsura + dagger
-    alef -> alef maqsura, rub el hizb -> "*", small high / low letters and pause marks removed. Text without these marks
-    is returned unchanged."""
-    if not any(ch in UTHMANI_MARKS or ch == "\u0670" for ch in text):
+    """Mushaf spelling -> ordinary spelling: alef wasla -> alef, dagger alef -> alef outside ذٰلك, هٰذا and the like,
+    الصلوٰة -> الصلاة, إبرٰهۦم -> إبراهيم, ءامنوا -> آمنوا, يسـٔلون -> يسألون, فى -> في, يٰٓأيها -> يا أيها, the
+    khah-head sukun -> sukun, rub el hizb -> "*", the madd sign, small high / low letters and pause marks removed. Text
+    without these marks is returned unchanged."""
+    if not any(ch in UTHMANI_MARKS or ch == "\u0670" for ch in text) and not _TATWEEL_HAMZA.search(text):
         return text
-    text = text.replace("\u0671", "\u0627").replace("\u06E1", "\u0652").replace("\u0649\u0670", "\u0649")
+    # hamza written as a combining mark (ا + ٔ, as in KFGQPC text) is the letter أ; open tanween is plain tanween
+    text = unicodedata.normalize("NFC", text).translate(_OPEN_TANWEEN)
+    text = _TATWEEL_HAMZA.sub(_hamza_seat, text)
+    for pattern, repl in _ORDINARY:
+        text = pattern.sub(repl, text)
+    text = re.sub("\\S+", lambda m: _dagger_alef(m.group()), text)
+    text = text.replace("\u0671", "\u0627").replace("\u06E1", "\u0652")
     return text.replace("\u06DE", "*").translate(_UTHMANI_DROP)
 
 
